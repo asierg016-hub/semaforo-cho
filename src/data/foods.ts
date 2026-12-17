@@ -1,4 +1,4 @@
-export type FoodCategory = 'cereales' | 'panes' | 'legumbres' | 'frutas' | 'lacteos';
+export type FoodCategory = 'cereales' | 'panes' | 'legumbres' | 'frutas' | 'verduras' | 'lacteos';
 
 export type Digestibility = 'low_fiber' | 'moderate' | 'high_fiber';
 
@@ -33,6 +33,7 @@ export const FOOD_CATEGORY_META: Record<FoodCategory, { label: string }> = {
   panes: { label: 'Panes y papillas' },
   legumbres: { label: 'Legumbres' },
   frutas: { label: 'Frutas' },
+  verduras: { label: 'Verduras y hortalizas' },
   lacteos: { label: 'Lácteos y endulzantes' },
 };
 
@@ -398,8 +399,38 @@ export const FOODS: FoodItem[] = [
     standardServing: { amount: 165, label: '1 pieza mediana (~150–180 g)' },
     visualOneBlock: '~1,5–2 piezas medianas',
   },
+  {
+    id: 'naranja',
+    name: 'Naranja (pelada)',
+    category: 'frutas',
+    source: 'USDA / BEDCA',
+    digestibility: 'moderate',
+    netCarbsPer100: 9.4,
+    fiberPer100: 2.4,
+    proteinPer100: 0.9,
+    unit: 'g',
+    standardServing: { amount: 160, label: '1 pieza mediana (~150–170 g)' },
+    visualOneBlock: '~2 piezas medianas peladas',
+    note: '1 pieza mediana aporta ~15 g CHO (BEDCA: ~8,6 g CHO y 2,0 g fibra/100 g).',
+  },
 
-  // E. Lácteos y endulzantes
+  // E. Verduras y hortalizas (peso neto comestible)
+  {
+    id: 'zanahoria',
+    name: 'Zanahoria (cruda, pelada)',
+    category: 'verduras',
+    source: 'USDA / BEDCA',
+    digestibility: 'high_fiber',
+    netCarbsPer100: 6.8,
+    fiberPer100: 2.8,
+    proteinPer100: 0.9,
+    unit: 'g',
+    standardServing: { amount: 150, label: '2 piezas medianas (~140–160 g)' },
+    visualOneBlock: '~5–6 piezas medianas (2 piezas ≈ 10 g CHO)',
+    note: 'Hervida escurrida aporta ~5,2 g CHO y 3,0 g fibra/100 g (BEDCA cruda: ~7,0 g CHO). Ideal en días Verdes.',
+  },
+
+  // F. Lácteos y endulzantes
   {
     id: 'miel',
     name: 'Miel natural',

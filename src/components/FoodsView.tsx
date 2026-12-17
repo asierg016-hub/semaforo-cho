@@ -54,6 +54,7 @@ const CATEGORY_SHORT_LABELS: Record<'all' | FoodCategory, string> = {
   panes: 'Panes y papillas',
   legumbres: 'Legumbres',
   frutas: 'Frutas',
+  verduras: 'Verduras',
   lacteos: 'Lácteos y miel',
 };
 

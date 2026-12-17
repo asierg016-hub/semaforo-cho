@@ -11,10 +11,10 @@ import {
 } from './foodConverter';
 
 describe('Conversor BEDCA/USDA, Combinador de Comidas y Mi Bowl', () => {
-  it('contiene los 30 alimentos oficiales sin duplicados', () => {
+  it('contiene los 32 alimentos oficiales sin duplicados', () => {
     const ids = new Set(FOODS.map((f) => f.id));
     expect(ids.size).toBe(FOODS.length);
-    expect(FOODS.length).toBe(30);
+    expect(FOODS.length).toBe(32);
   });
 
   it('calcula equivalencias exactas en cocido y seco para objetivos en gramos de CHO', () => {
@@ -30,6 +30,14 @@ describe('Conversor BEDCA/USDA, Combinador de Comidas y Mi Bowl', () => {
     const yuca = FOODS.find((f) => f.id === 'yuca')!;
     expect(amountForBlocks(yuca, 1, 'cooked')).toBe(117);
     expect(amountForBlocks(yuca, 1, 'dry')).toBe(83);
+
+    const naranja = FOODS.find((f) => f.id === 'naranja')!;
+    expect(amountForCarbGrams(naranja, 15, 'cooked')).toBe(160);
+    expect(amountForCarbGrams(naranja, 30, 'cooked')).toBe(319);
+
+    const zanahoria = FOODS.find((f) => f.id === 'zanahoria')!;
+    expect(amountForCarbGrams(zanahoria, 10, 'cooked')).toBe(147);
+    expect(amountForCarbGrams(zanahoria, 30, 'cooked')).toBe(441);
   });
 
   it('caso de aceptación combinador: 200 g arroz cocido + 120 g plátano + 20 g pan blanco ≈ 90 g CHO y redondea solo al final', () => {
