@@ -5,6 +5,7 @@ import {
   SESSION_LEVEL_META,
   TIME_SLOT_META,
   TRAFFIC_LOAD_LABEL,
+  type AfternoonOverride,
   type DayPlan,
   type MealTarget,
   type PreDiffDisposition,
@@ -19,6 +20,7 @@ interface TodayViewProps {
   onSelectDay: (idx: number) => void;
   onOpenMealInFoods: (meal: MealTarget, day: DayPlan) => void;
   onChangePreWorkout: (dayIndex: number, override: PreWorkoutOverride | undefined) => void;
+  onChangeAfternoon: (dayIndex: number, override: AfternoonOverride | undefined) => void;
 }
 
 function getQuickPreGrams(suggested: number): number[] {
@@ -30,6 +32,17 @@ function getQuickPreGrams(suggested: number): number[] {
   return values;
 }
 
+function getQuickAfternoonGrams(suggested: number, maxGrams: number): number[] {
+  const upper = Math.min(maxGrams, Math.max(60, suggested + 30));
+  const set = new Set<number>([0, suggested]);
+  for (let g = 15; g <= upper; g += 15) {
+    set.add(g);
+  }
+  return Array.from(set)
+    .filter((g) => g >= 0 && g <= maxGrams)
+    .sort((a, b) => a - b);
+}
+
 export function TodayView({
   weekPlan,
   selectedDayIndex,
@@ -37,16 +50,19 @@ export function TodayView({
   onSelectDay,
   onOpenMealInFoods,
   onChangePreWorkout,
+  onChangeAfternoon,
 }: TodayViewProps) {
   const day: DayPlan = weekPlan.days[selectedDayIndex];
   const levelMeta = SESSION_LEVEL_META[day.today.level];
   const isViewingCurrentDay = selectedDayIndex === currentDayIndex;
 
   const [isEditingPre, setIsEditingPre] = useState(false);
+  const [isEditingAfternoon, setIsEditingAfternoon] = useState(false);
 
   // Cerrar el editor automáticamente al cambiar de día
   useEffect(() => {
     setIsEditingPre(false);
+    setIsEditingAfternoon(false);
   }, [selectedDayIndex]);
 
   const nextMealId = useMemo(() => {
@@ -65,6 +81,15 @@ export function TodayView({
   const quickPreValues = useMemo(
     () => (pre.available ? getQuickPreGrams(pre.suggestedGrams) : []),
     [pre.available, pre.suggestedGrams]
+  );
+
+  const afternoon = day.afternoon;
+  const quickAfternoonValues = useMemo(
+    () =>
+      afternoon.available
+        ? getQuickAfternoonGrams(afternoon.suggestedGrams, afternoon.maxGrams)
+        : [],
+    [afternoon.available, afternoon.suggestedGrams, afternoon.maxGrams]
   );
 
   const handleSelectPreGrams = (grams: number, autoCloseIfFull = false) => {
@@ -86,6 +111,16 @@ export function TodayView({
       disposition,
     });
     setIsEditingPre(false);
+  };
+
+  const handleSelectAfternoonQuickGrams = (grams: number) => {
+    if (grams === afternoon.suggestedGrams) {
+      onChangeAfternoon(day.dayIndex, undefined);
+      setIsEditingAfternoon(false);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(afternoon.maxGrams, Math.round(grams)));
+    onChangeAfternoon(day.dayIndex, { takenGrams: clamped });
   };
 
   return (
@@ -308,6 +343,121 @@ export function TodayView({
                       onClick={() => handleSelectDisposition('move_dinner')}
                     >
                       Pasar a la cena
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Control compacto de merienda cuando está activa o visible */}
+          {afternoon.available && !isEditingAfternoon && (
+            <div className={`pre-compact-bar ${afternoon.isCustomized ? 'is-customized' : ''}`}>
+              <span className="pre-compact-text">{afternoon.summaryText}</span>
+              <button
+                type="button"
+                className="pre-edit-btn"
+                onClick={() => setIsEditingAfternoon(true)}
+              >
+                <Pencil size={12} />
+                <span>Editar</span>
+              </button>
+            </div>
+          )}
+
+          {afternoon.available && isEditingAfternoon && (
+            <div className="optional-pre-card" aria-label="Ajustar merienda">
+              <div className="pre-editor-head">
+                <div>
+                  <span className="cal-label">
+                    Merienda (sugerido: {afternoon.suggestedGrams} g)
+                  </span>
+                  <span className="cal-sub">
+                    Elige los gramos de CHO; el resto se reparte entre comida y cena
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="pre-done-btn"
+                  onClick={() => setIsEditingAfternoon(false)}
+                >
+                  Listo
+                </button>
+              </div>
+
+              <div className="pre-grams-row">
+                <div className="pre-quick-pills">
+                  {quickAfternoonValues.map((g) => {
+                    const isSuggested = g === afternoon.suggestedGrams;
+                    const isSelected =
+                      afternoon.customGrams === null ? isSuggested : afternoon.takenGrams === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        className={`fasting-opt-btn ${isSelected ? 'is-selected' : ''}`}
+                        onClick={() => handleSelectAfternoonQuickGrams(g)}
+                      >
+                        {isSuggested ? `${g} g (sug.)` : `${g} g`}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="pre-custom-input-wrap">
+                  <span className="cal-sub">Otra cantidad:</span>
+                  <div className="pre-number-box">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="0"
+                      max={afternoon.maxGrams}
+                      placeholder={String(afternoon.suggestedGrams)}
+                      value={afternoon.customGrams !== null ? afternoon.customGrams : ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          onChangeAfternoon(day.dayIndex, undefined);
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (!Number.isFinite(parsed)) return;
+                        const clamped = Math.max(
+                          0,
+                          Math.min(afternoon.maxGrams, Math.round(parsed))
+                        );
+                        onChangeAfternoon(day.dayIndex, { takenGrams: clamped });
+                      }}
+                      aria-label="Gramos de carbohidratos de merienda"
+                    />
+                    <span>g</span>
+                  </div>
+                </label>
+              </div>
+
+              {afternoon.isCustomized && (
+                <div className="pre-diff-block">
+                  <div className="pre-editor-head" style={{ alignItems: 'center' }}>
+                    <span className="cal-sub">
+                      Total diario: {day.totalGrams} g · Comida{' '}
+                      {afternoon.lunchDeltaGrams >= 0
+                        ? `+${afternoon.lunchDeltaGrams}`
+                        : `−${Math.abs(afternoon.lunchDeltaGrams)}`}{' '}
+                      g, Cena{' '}
+                      {afternoon.dinnerDeltaGrams >= 0
+                        ? `+${afternoon.dinnerDeltaGrams}`
+                        : `−${Math.abs(afternoon.dinnerDeltaGrams)}`}{' '}
+                      g
+                    </span>
+                    <button
+                      type="button"
+                      className="text-clear-btn"
+                      onClick={() => {
+                        onChangeAfternoon(day.dayIndex, undefined);
+                        setIsEditingAfternoon(false);
+                      }}
+                    >
+                      Restaurar
                     </button>
                   </div>
                 </div>

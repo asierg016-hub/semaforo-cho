@@ -5,6 +5,7 @@ import {
   DEFAULT_PROFILE,
   DEFAULT_WEEK,
   getNextMealIdForNow,
+  type AfternoonOverride,
   type DaySchedule,
   type PreWorkoutOverride,
 } from './periodization';
@@ -152,5 +153,86 @@ describe('Motor de Periodización Semáforo CHO', () => {
     );
     expect(computeGlycolyticStreak(wrapWeek, 0)).toBe(2);
     expect(computeGlycolyticStreak(wrapWeek, 1)).toBe(3);
+  });
+
+  it('permite elegir manualmente los CHO de la merienda cuando está activa y reparte el resto entre comida y cena', () => {
+    const applyThuAfternoon = (override?: AfternoonOverride) => {
+      const nextWeek: DaySchedule[] = DEFAULT_WEEK.map((d) =>
+        d.dayIndex === 3 ? { ...d, afternoonOverride: override } : d
+      );
+      return calculateWeekPlan(nextWeek, DEFAULT_PROFILE).days[3];
+    };
+
+    // Base jueves HYROX: total 480 g (pre 45, post 120, comida 165, merienda 60, cena 90)
+    const base = applyThuAfternoon(undefined);
+    expect(base.totalGrams).toBe(480);
+    expect(base.afternoon.available).toBe(true);
+    expect(base.afternoon.suggestedGrams).toBe(60);
+    expect(base.afternoon.isCustomized).toBe(false);
+    expect(base.meals.find((m) => m.id === 'lunch')!.grams).toBe(165);
+    expect(base.meals.find((m) => m.id === 'afternoon')!.grams).toBe(60);
+    expect(base.meals.find((m) => m.id === 'dinner')!.grams).toBe(90);
+
+    // Reducir merienda a 30 g -> total intacto (480 g), resto (285 g) repartido en proporción 165:90 (184 g y 101 g)
+    const less = applyThuAfternoon({ takenGrams: 30 });
+    expect(less.totalGrams).toBe(480);
+    expect(less.afternoon.isCustomized).toBe(true);
+    expect(less.meals.find((m) => m.id === 'pre')!.grams).toBe(45);
+    expect(less.meals.find((m) => m.id === 'post')!.grams).toBe(120);
+    expect(less.meals.find((m) => m.id === 'afternoon')!.grams).toBe(30);
+    expect(less.meals.find((m) => m.id === 'lunch')!.grams).toBe(184);
+    expect(less.meals.find((m) => m.id === 'dinner')!.grams).toBe(101);
+    expect(less.activeMeals.reduce((acc, m) => acc + m.grams, 0)).toBe(480);
+
+    // Subir merienda a 90 g -> total intacto (480 g), resto (225 g) repartido en proporción 165:90 (146 g y 79 g)
+    const more = applyThuAfternoon({ takenGrams: 90 });
+    expect(more.totalGrams).toBe(480);
+    expect(more.meals.find((m) => m.id === 'afternoon')!.grams).toBe(90);
+    expect(more.meals.find((m) => m.id === 'lunch')!.grams).toBe(146);
+    expect(more.meals.find((m) => m.id === 'dinner')!.grams).toBe(79);
+    expect(more.activeMeals.reduce((acc, m) => acc + m.grams, 0)).toBe(480);
+
+    // Merienda a 0 g -> total intacto (480 g), 4 tomas activas, control sigue disponible
+    const zero = applyThuAfternoon({ takenGrams: 0 });
+    expect(zero.totalGrams).toBe(480);
+    expect(zero.afternoon.available).toBe(true);
+    expect(zero.activeMeals.length).toBe(4);
+    expect(zero.meals.find((m) => m.id === 'lunch')!.grams).toBe(204);
+    expect(zero.meals.find((m) => m.id === 'dinner')!.grams).toBe(111);
+
+    // Introducir el mismo valor sugerido (60 g) mantiene el cálculo anterior intacto
+    const same = applyThuAfternoon({ takenGrams: 60 });
+    expect(same.totalGrams).toBe(480);
+    expect(same.afternoon.isCustomized).toBe(false);
+    expect(same.meals.find((m) => m.id === 'lunch')!.grams).toBe(165);
+    expect(same.meals.find((m) => m.id === 'dinner')!.grams).toBe(90);
+  });
+
+  it('mantiene el cálculo intacto en días sin merienda visible y conserva proporción en miércoles con racha', () => {
+    // Miércoles (racha 3 días, merienda sugerida 15 g, comida 135 g, cena 120 g, total 390 g)
+    const wedCustomWeek: DaySchedule[] = DEFAULT_WEEK.map((d) =>
+      d.dayIndex === 2 ? { ...d, afternoonOverride: { takenGrams: 45 } } : d
+    );
+    const wed = calculateWeekPlan(wedCustomWeek, DEFAULT_PROFILE).days[2];
+    expect(wed.afternoon.available).toBe(true);
+    expect(wed.totalGrams).toBe(390);
+    expect(wed.meals.find((m) => m.id === 'afternoon')!.grams).toBe(45);
+    expect(wed.meals.find((m) => m.id === 'lunch')!.grams).toBe(119);
+    expect(wed.meals.find((m) => m.id === 'dinner')!.grams).toBe(106);
+
+    // Lunes y sábado (sin merienda visible): ignora cualquier override residual y mantiene el cálculo intacto
+    const nonActiveWeek: DaySchedule[] = DEFAULT_WEEK.map((d) =>
+      d.dayIndex === 0 || d.dayIndex === 5
+        ? { ...d, afternoonOverride: { takenGrams: 50 } }
+        : d
+    );
+    const plan = calculateWeekPlan(nonActiveWeek, DEFAULT_PROFILE);
+    expect(plan.days[0].afternoon.available).toBe(false);
+    expect(plan.days[0].totalGrams).toBe(360);
+    expect(plan.days[0].meals.find((m) => m.id === 'lunch')!.grams).toBe(135);
+    expect(plan.days[0].meals.find((m) => m.id === 'dinner')!.grams).toBe(105);
+
+    expect(plan.days[5].afternoon.available).toBe(false);
+    expect(plan.days[5].totalGrams).toBe(240);
   });
 });

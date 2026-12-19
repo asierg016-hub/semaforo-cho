@@ -5,6 +5,7 @@ import {
   calculateWeekPlan,
   DEFAULT_PROFILE,
   DEFAULT_WEEK,
+  type AfternoonOverride,
   type DayPlan,
   type DaySchedule,
   type MealTarget,
@@ -160,6 +161,15 @@ export function App() {
     );
   };
 
+  const handleChangeAfternoon = (
+    dayIndex: number,
+    override: AfternoonOverride | undefined
+  ) => {
+    setWeek((prev) =>
+      prev.map((d) => (d.dayIndex === dayIndex ? { ...d, afternoonOverride: override } : d))
+    );
+  };
+
   const handleUpdateProfile = (patch: Partial<UserProfile>) => {
     setProfile((prev) => ({ ...prev, ...patch }));
   };
@@ -303,6 +313,7 @@ export function App() {
             onSelectDay={setSelectedDayIndex}
             onOpenMealInFoods={handleOpenMealInFoods}
             onChangePreWorkout={handleChangePreWorkout}
+            onChangeAfternoon={handleChangeAfternoon}
           />
         )}
 

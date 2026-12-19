@@ -16,6 +16,10 @@ export interface PreWorkoutOverride {
   disposition: PreDiffDisposition;
 }
 
+export interface AfternoonOverride {
+  takenGrams: number;
+}
+
 export type MealSlotId = 'pre' | 'post' | 'lunch' | 'afternoon' | 'dinner';
 
 export interface DaySchedule {
@@ -27,6 +31,7 @@ export interface DaySchedule {
   breakfastMode?: BreakfastMode;
   optionalPreAction?: OptionalPreAction; // compatibilidad con datos anteriores
   preWorkoutOverride?: PreWorkoutOverride;
+  afternoonOverride?: AfternoonOverride;
   note: string;
 }
 
@@ -66,6 +71,19 @@ export interface PreWorkoutState {
   summaryText: string;
 }
 
+export interface AfternoonState {
+  available: boolean;
+  suggestedGrams: number;
+  takenGrams: number;
+  customGrams: number | null;
+  maxGrams: number;
+  deltaGrams: number; // takenGrams - suggestedGrams
+  lunchDeltaGrams: number;
+  dinnerDeltaGrams: number;
+  isCustomized: boolean;
+  summaryText: string;
+}
+
 export interface DayPlan {
   dayIndex: number;
   label: string;
@@ -78,6 +96,7 @@ export interface DayPlan {
   dinnerDiffersFromDay: boolean;
   dinnerPreparesEarlyTomorrow: boolean;
   preWorkout: PreWorkoutState;
+  afternoon: AfternoonState;
   /** Campos de conveniencia conservados para compatibilidad */
   optionalPreAvailable: boolean;
   optionalPreAction: OptionalPreAction;
@@ -381,6 +400,41 @@ export function formatPreWorkoutSummary(
   return `Preentreno: ${takenGrams} g · ${targetText}`;
 }
 
+function resolveAfternoonOverride(today: DaySchedule, maxGrams: number): number | null {
+  if (
+    today.afternoonOverride &&
+    typeof today.afternoonOverride.takenGrams === 'number' &&
+    Number.isFinite(today.afternoonOverride.takenGrams)
+  ) {
+    return Math.max(0, Math.min(maxGrams, Math.round(today.afternoonOverride.takenGrams)));
+  }
+  return null;
+}
+
+function formatSignedGrams(delta: number): string {
+  if (delta > 0) return `+${delta} g`;
+  if (delta < 0) return `−${Math.abs(delta)} g`;
+  return '0 g';
+}
+
+export function formatAfternoonSummary(
+  suggestedGrams: number,
+  takenGrams: number,
+  isCustomized: boolean,
+  lunchDeltaGrams: number,
+  dinnerDeltaGrams: number
+): string {
+  if (!isCustomized) {
+    return `Merienda: ${suggestedGrams} g (sugerido)`;
+  }
+
+  const redistText = `Comida ${formatSignedGrams(lunchDeltaGrams)}, Cena ${formatSignedGrams(dinnerDeltaGrams)}`;
+  if (takenGrams === 0) {
+    return `Sin merienda (0 g) · ${redistText}`;
+  }
+  return `Merienda: ${takenGrams} g · ${redistText}`;
+}
+
 export function calculateDayPlan(
   week: DaySchedule[],
   dayIndex: number,
@@ -621,7 +675,7 @@ export function calculateDayPlan(
   let preGrams = Math.round(preBlocks * blockGrams);
   let postGrams = Math.round(postBlocks * blockGrams);
   let lunchGrams = Math.round(lunchBlocks * blockGrams);
-  const afternoonGrams = Math.round(afternoonBlocks * blockGrams);
+  let afternoonGrams = Math.round(afternoonBlocks * blockGrams);
   let dinnerGrams = Math.round(dinnerBlocks * blockGrams);
 
   // 6. Ajuste flexible de preentreno en TODAS las sesiones que lo incluyen (preGrams > 0)
@@ -659,6 +713,82 @@ export function calculateDayPlan(
     isCustomized: preAvailable && preDiffGrams > 0,
     summaryText: preAvailable
       ? formatPreWorkoutSummary(preSuggestedGrams, preTakenGrams, preDisposition)
+      : '',
+  };
+
+  // 7. Ajuste manual de merienda cuando está activa o visible (afternoonGrams > 0)
+  // Mantiene el total diario calculado, resta la merienda elegida y reparte el resto
+  // entre comida y cena respetando la proporción de reparto actual de la app.
+  const afternoonAvailable = afternoonGrams > 0;
+  const afternoonSuggestedGrams = afternoonGrams;
+  const dailyTotalBeforeAfternoon =
+    preGrams + postGrams + lunchGrams + afternoonSuggestedGrams + dinnerGrams;
+  const fixedMorningGrams = preGrams + postGrams;
+  const afternoonMaxGrams = afternoonAvailable
+    ? Math.max(afternoonSuggestedGrams, dailyTotalBeforeAfternoon - fixedMorningGrams)
+    : 0;
+
+  const resolvedAfternoonCustomGrams = afternoonAvailable
+    ? resolveAfternoonOverride(today, afternoonMaxGrams)
+    : null;
+  const afternoonTakenGrams =
+    resolvedAfternoonCustomGrams !== null ? resolvedAfternoonCustomGrams : afternoonSuggestedGrams;
+  const afternoonIsCustomized =
+    afternoonAvailable &&
+    resolvedAfternoonCustomGrams !== null &&
+    afternoonTakenGrams !== afternoonSuggestedGrams;
+
+  let afternoonLunchDeltaGrams = 0;
+  let afternoonDinnerDeltaGrams = 0;
+
+  if (afternoonIsCustomized) {
+    const baseLunch = lunchGrams;
+    const baseDinner = dinnerGrams;
+    const baseLunchAndDinner = baseLunch + baseDinner;
+    const remainingForLunchAndDinner = Math.max(
+      0,
+      dailyTotalBeforeAfternoon - fixedMorningGrams - afternoonTakenGrams
+    );
+
+    const nextLunchGrams =
+      baseLunchAndDinner > 0
+        ? Math.round((remainingForLunchAndDinner * baseLunch) / baseLunchAndDinner)
+        : Math.round(remainingForLunchAndDinner / 2);
+    const nextDinnerGrams = remainingForLunchAndDinner - nextLunchGrams;
+
+    afternoonLunchDeltaGrams = nextLunchGrams - baseLunch;
+    afternoonDinnerDeltaGrams = nextDinnerGrams - baseDinner;
+
+    afternoonGrams = afternoonTakenGrams;
+    lunchGrams = nextLunchGrams;
+    dinnerGrams = nextDinnerGrams;
+
+    if (afternoonLunchDeltaGrams !== 0) {
+      lunchSubtitle = `${lunchSubtitle} (${formatSignedGrams(afternoonLunchDeltaGrams)} por merienda)`;
+    }
+    if (afternoonDinnerDeltaGrams !== 0) {
+      dinnerSubtitle = `${dinnerSubtitle} (${formatSignedGrams(afternoonDinnerDeltaGrams)} por merienda)`;
+    }
+  }
+
+  const afternoon: AfternoonState = {
+    available: afternoonAvailable,
+    suggestedGrams: afternoonSuggestedGrams,
+    takenGrams: afternoonTakenGrams,
+    customGrams: resolvedAfternoonCustomGrams,
+    maxGrams: afternoonMaxGrams,
+    deltaGrams: afternoonTakenGrams - afternoonSuggestedGrams,
+    lunchDeltaGrams: afternoonLunchDeltaGrams,
+    dinnerDeltaGrams: afternoonDinnerDeltaGrams,
+    isCustomized: afternoonIsCustomized,
+    summaryText: afternoonAvailable
+      ? formatAfternoonSummary(
+          afternoonSuggestedGrams,
+          afternoonTakenGrams,
+          afternoonIsCustomized,
+          afternoonLunchDeltaGrams,
+          afternoonDinnerDeltaGrams
+        )
       : '',
   };
 
@@ -709,9 +839,11 @@ export function calculateDayPlan(
       optional: afternoonGrams === 0,
       badge: afternoonLowFiber
         ? 'Baja fibra'
-        : streakBonusApplied && today.level === 'amber'
-          ? `+15 g (${streakCount} días)`
-          : undefined,
+        : afternoonIsCustomized
+          ? 'Manual'
+          : streakBonusApplied && today.level === 'amber'
+            ? `+15 g (${streakCount} días)`
+            : undefined,
     },
     {
       id: 'dinner',
@@ -752,6 +884,7 @@ export function calculateDayPlan(
     dinnerDiffersFromDay: dayColor !== dinnerColor,
     dinnerPreparesEarlyTomorrow,
     preWorkout,
+    afternoon,
     optionalPreAvailable: preAvailable,
     optionalPreAction: legacyAction,
     optionalPreBaseGrams: preSuggestedGrams,
